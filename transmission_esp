@@ -1,0 +1,158 @@
+#include <Arduino.h>
+#include <IRremoteESP8266.h>
+#include <IRsend.h>
+#include <WiFi.h>
+#include <SinricPro.h>
+#include <SinricProSwitch.h>
+#include <SinricProWindowAC.h>
+#include <SinricProFanUS.h>
+#include <ir_Fujitsu.h>
+
+
+
+const uint16_t kIrLed = 2;
+const uint16_t acLed = 19;
+IRsend irsend(kIrLed);
+IRFujitsuAC ac(acLed);
+
+uint16_t fanProtocol_corrected_light[23] = {
+  121, 3692, 124, 3691, 111, 3704, 111, 3705, 122, 3691, 111, 2431, 123, 2421, 122, 2422, 109, 2432, 111, 2432, 111, 2432, 111
+};
+uint16_t fanProtocol_corrected_turn_on[23] = {
+  122, 3692, 112, 2431, 124, 3691, 124, 3691, 112, 3704, 123, 2419, 112, 2431, 112, 3703, 123, 3692, 112, 2431, 112, 3702, 112, 
+};
+uint16_t fanProtocol_corrected_turn_off[23] = {
+  121, 3693, 121, 3693, 121, 3692, 122, 3692, 123, 3693, 121, 2421, 122, 2420, 122, 3692, 122, 3691, 122, 2422, 121, 3692, 122, 
+};
+uint16_t fanProtocol_corrected_speed_1[23] = {
+  120, 3693, 122, 3693, 121, 3694, 121, 3693, 122, 3692, 122, 2420, 123, 2421, 122, 3693, 121, 3692, 122, 2421, 122, 2421, 121, 
+};
+uint16_t fanProtocol_corrected_speed_2[23] = {
+  107, 3707, 108, 3706, 109, 3706, 109, 3706, 109, 3705, 109, 2434, 109, 2434, 109, 3706, 108, 2435, 108, 2434, 109, 3705, 110,
+};
+uint16_t fanProtocol_corrected_speed_3[23] = {
+  122, 3693, 122, 3693, 122, 3693, 122, 3692, 122, 3693, 122, 2420, 123, 2420, 123, 3693, 121, 2420, 123, 2421, 122, 2421, 121
+};
+
+bool onPowerStateFan(const String &deviceId, bool &state) {
+  Serial.printf("device %s turned %s\r\n", deviceId.c_str(), state?"on":"off");
+  // digitalWrite(2, state ? HIGH : LOW);  // turn LED ON/OFF
+  if(state){
+    for(int i = 0; i < 3; i++) {
+      irsend.sendRaw(fanProtocol_corrected_turn_on, 23, 38);
+      delay(100);
+    } 
+
+  }else{
+    for(int i = 0; i < 3; i++) {
+      irsend.sendRaw(fanProtocol_corrected_turn_off, 23, 38);
+      delay(100);
+    } 
+
+  }
+  return true;
+}
+
+bool onRangeValueFan(const String &deviceId, int& rangeValue) {
+  if(rangeValue == 3){
+    Serial.printf("Fan speed ", rangeValue);
+    for(int i = 0; i < 3; i++) {
+      irsend.sendRaw(fanProtocol_corrected_speed_3, 23, 38);
+      delay(100);
+    } 
+
+  }else if(rangeValue == 2){
+    Serial.printf("Fan speed ", rangeValue);
+    for(int i = 0; i < 3; i++) {
+      irsend.sendRaw(fanProtocol_corrected_speed_2, 23, 38);
+      delay(100);
+    } 
+  }else{
+    Serial.printf("Fan speed ", rangeValue);
+    for(int i = 0; i < 3; i++) {
+      irsend.sendRaw(fanProtocol_corrected_speed_1, 23, 38);
+      delay(100);
+    } 
+  }
+  return true;
+}
+
+
+bool onPowerStateAC(const String &deviceId, bool &state) {
+  Serial.printf("device %s turned %s\r\n", deviceId.c_str(), state?"on":"off");
+  
+  if(state){
+      ac.setSwing(kFujitsuAcSwingOff);
+      ac.setMode(kFujitsuAcModeCool);
+      ac.setFanSpeed(kFujitsuAcFanHigh);
+      ac.setTemp(24);  // 24C
+      ac.setCmd(kFujitsuAcCmdTurnOn);
+      ac.send();
+
+  }else{
+      ac.setCmd(kFujitsuAcCmdTurnOff);
+      ac.send();
+
+  }
+  return true;
+}
+bool onTargetTemperature(const String &deviceId, float &temperature) {
+  Serial.printf("Setting AC temp to %.1f°C\n", temperature);
+  ac.setTemp((uint8_t)temperature);
+  ac.send();
+  return true;
+}
+
+
+
+void setup() {
+  Serial.begin(9600);
+  delay(4000);
+
+  WiFi.mode(WIFI_STA); //Optional
+  WiFi.begin(ssid, password);
+  Serial.println("\nConnecting");
+
+  while(WiFi.status() != WL_CONNECTED){
+      Serial.print(".");
+      delay(100);
+  }
+
+  Serial.println("\nConnected to the WiFi network");
+  Serial.print("Local ESP32 IP: ");
+  Serial.println(WiFi.localIP());
+
+  irsend.begin();
+  // Optional: print once before sending to avoid interfering with timing
+  Serial.println("Ready to send corrected IR signal");
+  for(int i = 0 ; i < 23 ;i++) fanProtocol_corrected_turn_on[i]*=2;
+  for(int i = 0 ; i < 23 ;i++) fanProtocol_corrected_turn_off[i]*=2;
+  for(int i = 0 ; i < 23 ;i++) fanProtocol_corrected_speed_1[i]*=2;
+  for(int i = 0 ; i < 23 ;i++) fanProtocol_corrected_speed_2[i]*=2;
+  for(int i = 0 ; i < 23 ;i++) fanProtocol_corrected_speed_3[i]*=2;
+  
+
+
+  SinricProWindowAC &myAC = SinricPro[""];
+  myAC.onPowerState(onPowerStateAC);
+  myAC.onTargetTemperature(onTargetTemperature);
+
+
+  SinricProFanUS &myFan = SinricPro[DEVICE_ID];
+  myFan.onPowerState(onPowerStateFan);
+  myFan.onRangeValue(onRangeValueFan);
+
+  SinricPro.onConnected([](){ Serial.println("Connected to SinricPro"); });
+  SinricPro.onDisconnected([](){ Serial.println("Disconnected from SinricPro"); });
+  
+  SinricPro.begin(APP_KEY, APP_SECRET);
+
+  ac.begin();
+  ac.setModel(ARRAH2E);
+}
+
+void loop() {
+
+  SinricPro.handle();
+
+}
